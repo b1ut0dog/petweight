@@ -149,18 +149,22 @@ function stats(list) {
   };
 }
 
-function tiles(s) {
-  const tile = (label, value, detail) => h('div', { class: 'tile' }, h('span', {}, label), h('b', {}, value), h('span', {}, detail));
+// Used by both the dashboard and the shared image, so the two always agree.
+function statItems(s) {
   const change = ref => ref ? signed(s.last.weight - ref.weight) : '—';
   const from = ref => ref ? `since ${fmtDate(ref.date)}` : 'not enough history';
-  return h('div', { class: 'tiles' },
-    tile('Since last weigh-in', change(s.prev), from(s.prev)),
-    tile('About 90 days', change(s.d90), from(s.d90)),
-    tile('About a year', change(s.d365), from(s.d365)),
-    tile('Past-year average', s.avg === null ? '—' : `${fmtW(s.avg)} lb`, `${s.count} weigh-ins in all`),
-    tile('Highest', `${fmtW(s.hi.weight)} lb`, fmtDate(s.hi.date)),
-    tile('Lowest', `${fmtW(s.lo.weight)} lb`, fmtDate(s.lo.date)));
+  return [
+    ['Since last weigh-in', change(s.prev), from(s.prev)],
+    ['About 90 days', change(s.d90), from(s.d90)],
+    ['About a year', change(s.d365), from(s.d365)],
+    ['Past-year average', s.avg === null ? '—' : `${fmtW(s.avg)} lb`, `${s.count} weigh-ins in all`],
+    ['Highest', `${fmtW(s.hi.weight)} lb`, fmtDate(s.hi.date)],
+    ['Lowest', `${fmtW(s.lo.weight)} lb`, fmtDate(s.lo.date)]
+  ];
 }
+
+const tiles = s => h('div', { class: 'tiles' }, statItems(s).map(([label, value, detail]) =>
+  h('div', { class: 'tile' }, h('span', {}, label), h('b', {}, value), h('span', {}, detail))));
 
 /* ---------- chart ---------- */
 // Monotone cubic (Fritsch–Carlson): the curve never overshoots the measured points.
@@ -253,7 +257,7 @@ function drawChart(ctx, W, H, list, c, picked) {
 function theme() {
   const s = getComputedStyle(document.documentElement);
   const v = n => s.getPropertyValue('--' + n).trim();
-  return { card: v('card'), ink: v('ink'), ink2: v('ink2'), muted: v('muted'), grid: v('grid'), series: v('series') };
+  return { page: v('page'), card: v('card'), ink: v('ink'), ink2: v('ink2'), muted: v('muted'), grid: v('grid'), series: v('series') };
 }
 
 function chart(list, height = 240) {
@@ -285,22 +289,33 @@ function chart(list, height = 240) {
 /* ---------- sharing ---------- */
 // The image is built before the tap, because iOS only opens the share sheet straight from a tap.
 function chartImage(pet, list) {
-  const W = 540, H = 440, k = 2;
+  const W = 540, H = 604, k = 2;
   const canvas = h('canvas', { width: W * k, height: H * k });
   const ctx = canvas.getContext('2d');
   ctx.scale(k, k);
   const c = theme();
-  const plot = h('canvas', { width: (W - 32) * k, height: 320 * k });
+  const plot = h('canvas', { width: (W - 32) * k, height: 300 * k });
   const pctx = plot.getContext('2d');
   pctx.scale(k, k);
-  drawChart(pctx, W - 32, 320, list, c);
-  const last = list[list.length - 1], prev = list[list.length - 2];
+  drawChart(pctx, W - 32, 300, list, c);
+  // Statistics cover the whole history, even when the chart shows a shorter range.
+  const all = entriesFor(pet.id);
+  const last = all[all.length - 1], prev = all[all.length - 2];
   ctx.fillStyle = c.card; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = c.ink; ctx.font = '700 28px -apple-system, system-ui, sans-serif';
   ctx.fillText(`${pet.name} weight`, 20, 42, W - 40);
   ctx.fillStyle = c.ink2; ctx.font = '17px -apple-system, system-ui, sans-serif';
   ctx.fillText(`${fmtW(last.weight)} lb on ${fmtDate(last.date)}` + (prev ? `  ·  ${signed(last.weight - prev.weight)}` : ''), 20, 72, W - 40);
-  ctx.drawImage(plot, 16, 96, W - 32, 320);
+  ctx.drawImage(plot, 16, 96, W - 32, 300);
+  const cw = (W - 32 - 16) / 3;
+  statItems(stats(all)).forEach(([label, value, detail], i) => {
+    const x = 16 + (i % 3) * (cw + 8), y = 412 + Math.floor(i / 3) * 92;
+    ctx.fillStyle = c.page; ctx.fillRect(x, y, cw, 84);
+    const line = (text, font, color, dy) => { ctx.font = `${font} -apple-system, system-ui, sans-serif`; ctx.fillStyle = color; ctx.fillText(text, x + 10, y + dy, cw - 20); };
+    line(label, '13px', c.ink2, 22);
+    line(value, '700 22px', c.ink, 51);
+    line(detail, '13px', c.ink2, 72);
+  });
   return new Promise(res => canvas.toBlob(res, 'image/png'));
 }
 
